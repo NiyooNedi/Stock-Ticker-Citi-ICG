@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.LinkedList;
 import java.util.Queue;
+import java.util.List;
 
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
@@ -14,6 +15,7 @@ import org.json.JSONObject;
 import org.knowm.xchart.XYChart;
 import org.knowm.xchart.QuickChart;
 import org.knowm.xchart.SwingWrapper;
+import javax.swing.SwingUtilities;
 
 
 public class StockTickerApp {
@@ -67,11 +69,46 @@ public class StockTickerApp {
         //Wait time in milliseconds between queries
         int waitTimeMs = 5000;
 
-        //Queue for containing timestamps and stock price
-        Queue<ArrayList<Object>> stockDataQueue = new LinkedList<>();
+        //creating array lists for the x and y axis
+        java.util.List<Date> xData = new java.util.ArrayList<>();
+        java.util.List<Double> yData = new java.util.ArrayList<>();
+
+        //retrieving the initial stock price
+        try {
+            BigDecimal initialPrice = getStockPrice(symbol);
+            //adding the data to the respective lists
+            xData.add(new Date());
+            yData.add(initialPrice.doubleValue());
+
+        } catch (Exception e) {
+            System.out.println("Failed to retrieve initial stock price.");
+            return;
+        }
+
+        //creating the chart using the initial data
+        XYChart chart = QuickChart.getChart(
+            symbol + " Prices",
+            "Time",
+            "Price",
+            symbol,
+            new ArrayList<>(xData),
+            new ArrayList<>(yData)
+        );
+
+        //opening the chart window
+        SwingWrapper<XYChart> wrapper = new SwingWrapper<>(chart);
+        wrapper.displayChart();
 
         //This is the loop for querying data
         while (true) {
+
+            //waiting before making the next API request
+            try {
+                Thread.sleep(waitTimeMs);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
 
             //Try to query the stock information
             try {
@@ -80,49 +117,34 @@ public class StockTickerApp {
                 // Record the timestamp for the query
                 Date timestamp = new Date();
 
-                //Add the stockData to the queue, in the form (timestamp, price)
-                ArrayList<Object> stockData = new ArrayList<Object>();
-                stockData.add(timestamp);
-                stockData.add(price);
-                stockDataQueue.add(stockData);
+                //add the new time and price to respective lists
+                xData.add(timestamp);
+                yData.add(price.doubleValue());
 
-                //runs every 20 data points
-                if (stockDataQueue.size() % 20 == 0) { 
-                    //creating array lists for the x and y axis
-                    java.util.List<Date> xData = new java.util.ArrayList<>();
-                    java.util.List<Double> yData = new java.util.ArrayList<>();
-                    
-                    //iterating through the queue holding the stock data
-                    for (ArrayList<Object> data : stockDataQueue) {
-                        //adding the date into the xdata list
-                        xData.add((Date)data.get(0));
-                        //adding the stock price into the ydata list
-                        yData.add(((BigDecimal)data.get(1)).doubleValue());
-                    }
-                    
-                    //creating the chart displaying the stock data
-                    XYChart chart = QuickChart.getChart(
-                            (symbol + " Prices"), "Time", "Price", symbol,
-                            xData, yData
+                //creating copies to prevent concurrent modification
+                List<Date> xSnapshot = new ArrayList<>(xData);
+                List<Double> ySnapshot = new ArrayList<>(yData);
+
+                //updating the existing chart on the Swing thread
+                SwingUtilities.invokeLater(() -> {
+
+                    //updating the chart
+                    chart.updateXYSeries(
+                        symbol,
+                        xSnapshot,
+                        ySnapshot,
+                        null
                     );
-                
-                    //opening a new window with the chart
-                    new SwingWrapper<>(chart).displayChart(symbol + " Live Chart");
-                }
-            }
 
+                    wrapper.repaintChart();
+                });
+
+            }
             //Catch exception if there is a connection or JSON parsing error
             catch(Exception e) {
                 System.out.println("Failure to connect or parse JSON. Trying again.");
             }
 
-            //Wait before repeating the query
-            try {
-                Thread.sleep(waitTimeMs);
-            } catch (InterruptedException e) {
-                e.printStackTrace();
-            }
         }
     }
 }
-
